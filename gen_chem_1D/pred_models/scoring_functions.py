@@ -136,7 +136,27 @@ class RFPredictor(ConvertScore):
 
 
 class MultiScore():
-    """Class that combines multiple scorers"""
+    """Combines several objective scorers into one reward per molecule.
+
+    Each scorer (a CalcProp RDKit property or an RFPredictor prediction) maps a
+    molecule to a raw value and then to a [0, 1] score using a ConvertScore scale.
+    See pred_models/README.md for the scale forms, the batch normalization, and the
+    weighting. In brief, __call__ does, for a batch of SMILES:
+
+      1. Stack the per-objective scores and clip to [0, 1].
+      2. frac[j] = fraction of the batch whose objective j score exceeds its
+         acceptable value (used only for the weights and for reporting).
+      3. weights proportional to 1 / frac, so the objective that is hardest in
+         this batch gets the most weight (frac floored at 0.001).
+      4. Batch-normalize each objective to [mean - std, mean + std] -> [0, 1],
+         so the scores are relative to the current batch, not absolute.
+      5. Weighted sum across objectives.
+      6. Min-max rescale the summed score across the batch to [0, 1].
+
+    Steps 4 and 6 make the reward non-stationary: a molecule's reward depends on
+    the other molecules in the batch. Substructure penalties are applied later, in
+    train_agent, not here.
+    """
     def __init__(self, scoring_functions):
         scorers=[]
         names = []
