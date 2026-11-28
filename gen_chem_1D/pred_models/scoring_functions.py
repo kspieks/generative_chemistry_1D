@@ -7,7 +7,7 @@ from rdkit import Chem
 from rdkit.Chem import Descriptors
 
 from gen_chem_1D.pred_models.features.create_features import create_features
-from gen_chem_1D.pred_models.rf_model import predict_rf
+from gen_chem_1D.pred_models.rf_model import load_rf_model
 
 
 CALC_PROPS = ['mw', 'tpsa', 'logp', 'hbd', 'hba', 'rotb', 'fracsp3', 'coo_counts', 'num_aromatic_rings']
@@ -124,10 +124,15 @@ class RFPredictor(ConvertScore):
     def __init__(self, model_path, scale=[0.5, 0., 1.]):
         super().__init__(scale_params=scale)
         self.model_path = model_path
-    
+        # load the model once here, as in Olivecrona's activity_model and Reinvent 3.2's
+        # PredictivePropertyComponent, so scoring every step of agent training does not
+        # re-read the pickle from disk
+        self.model = load_rf_model(model_path)
+
     def predict(self, smiles_list):
-        out = predict_rf(smiles_list, self.model_path)
-        return out
+        df = pd.DataFrame(smiles_list, columns=['SMILES'])
+        X = create_features(df)
+        return self.model.predict(X)
 
 
 class MultiScore():

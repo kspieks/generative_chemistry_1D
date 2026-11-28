@@ -109,6 +109,12 @@ def train_rf(df,
         df_preds.to_csv(csv_file, index=False)
 
 
+def load_rf_model(file_path):
+    """Loads a pickled random forest from disk."""
+    with open(file_path, 'rb') as f:
+        return pkl.load(f)
+
+
 def predict_rf(smiles, file_path):
     # put SMILES in a dataframe
     df = pd.DataFrame(smiles, columns=['SMILES'])
@@ -117,8 +123,7 @@ def predict_rf(smiles, file_path):
     X = create_features(df)
 
     # get the trained model and make predictions
-    with open(file_path, 'rb') as f:
-        rf_model = pkl.load(f)
+    rf_model = load_rf_model(file_path)
     y_pred = rf_model.predict(X)
 
     return y_pred
