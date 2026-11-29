@@ -157,7 +157,8 @@ class MultiScore():
     the other molecules in the batch. Substructure penalties are applied later, in
     train_agent, not here.
     """
-    def __init__(self, scoring_functions):
+    def __init__(self, scoring_functions, scoring_mode='batch_norm',
+                 weights_mode='inverse_fraction', std_k=1.0, sigmoid_k=10.0):
         scorers=[]
         names = []
         for sf, params in scoring_functions.items():
@@ -176,42 +177,97 @@ class MultiScore():
         self.names = names
         self.acclist = [sc.acc for sc in self.scorers]
 
-    def __call__(self, smiles_list):
-        """Get total score for each SMILES and fraction of SMILES above acceptable threshold"""
-        scores = np.vstack([s(smiles_list) for s in self.scorers]).T
+        # aggregation configuration (defaults reproduce the historical behavior exactly)
+        if scoring_mode not in ('batch_norm', 'fixed', 'fixed_sigmoid'):
+            raise ValueError(f"scoring_mode must be 'batch_norm', 'fixed', or 'fixed_sigmoid', got {scoring_mode!r}")
+        if weights_mode not in ('inverse_fraction', 'equal'):
+            raise ValueError(f"weights_mode must be 'inverse_fraction' or 'equal', got {weights_mode!r}")
+        if scoring_mode != 'batch_norm' and std_k != 1.0:
+            import warnings
+            warnings.warn(f"std_k={std_k} is ignored when scoring_mode={scoring_mode!r} "
+                          "(std_k only affects 'batch_norm').")
+        self.scoring_mode = scoring_mode
+        self.weights_mode = weights_mode
+        self.std_k = std_k
+        self.sigmoid_k = sigmoid_k
 
-        # clip: negative values are set to 0; >1 set to 1
+    def __call__(self, smiles_list):
+        """Combine the per-objective [0,1] scores into one reward per molecule.
+
+        scoring_mode:
+          'batch_norm'    re-center each objective on the batch mean +/- std_k*std, then
+                          min-max rescale the weighted sum across the batch. Non-stationary
+                          (a molecule's reward depends on the rest of the batch); amplifies
+                          within-batch contrast. This is the historical default.
+          'fixed'         weighted sum of the clipped per-objective scores. Stationary.
+          'fixed_sigmoid' like 'fixed' but each objective is first sharpened by a logistic
+                          around 0.5 (sigmoid_k steepness). An approximation of REINVENT-style
+                          per-component transforms; NOT identical to REINVENT 4.
+        weights_mode: 'inverse_fraction' (upweight the objective fewest molecules satisfy) or 'equal'.
+        """
+        scores = np.vstack([s(smiles_list) for s in self.scorers]).T
+        # clip scores to [0, 1]
         scores = np.clip(scores, 0, 1)
 
-        # frac of smiles above acceptable threshold
+        # frac of smiles above acceptable threshold (reported, and used for inverse-fraction weights)
         frac = np.sum(scores > self.acclist, axis=0) / len(scores)
 
-        # weighted by inverse of frac
-        frac2 = np.array([f if f>0 else 0.001 for f in frac])
-        weights = 1 / frac2 / np.sum(1 / frac2)
+        # Per-objective weights (one weight per objective, summing to 1).
+        if self.weights_mode == 'inverse_fraction':
+            # weighted by inverse of frac
+            # Upweight the objective that the fewest molecules currently satisfy:
+            # small frac -> large weight, so the hardest objective pulls hardest. 
+            # Floor frac at 0.001 so a objective no molecule satisfies does not divide by zero.
+            # Normalize to sum to 1.
+            frac2 = np.array([f if f > 0 else 0.001 for f in frac])
+            weights = 1 / frac2 / np.sum(1 / frac2)
+        else:  # equal: every objective weighted the same (1 / number_of_objectives)
+            weights = np.ones(scores.shape[1]) / scores.shape[1]
 
-        # norm each objective individually, st 0,1 are at 1 std from mean
-        std_tmp = np.std(scores, axis=0)
-        mean_tmp = np.mean(scores, axis=0)
-        mint = mean_tmp - std_tmp
-        maxt = mean_tmp + std_tmp
-        scores = (scores - mint) / (maxt - mint)
-        scores = np.clip(scores, 0, 1)
+        if self.scoring_mode == 'batch_norm':
+            # norm each objective individually, st 0,1 are at 1 std from mean (default behavior)
+            # Rescale each objective RELATIVE TO THIS BATCH, not to an absolute target:
+            # map the window [mean - std_k*std, mean + std_k*std] onto [0,1].
+            # A molecule's score becomes its rank within the batch, which sharpens the gradient between better/worse peers.
+            std_tmp = np.std(scores, axis=0)
+            mean_tmp = np.mean(scores, axis=0)
+            mint = mean_tmp - self.std_k * std_tmp
+            maxt = mean_tmp + self.std_k * std_tmp
+            spread = maxt - mint
+            # A constant objective (every molecule identical) has zero spread -> dividing would be NaN;
+            # divide by 1 instead and set that objective to a neutral 0.5 for all molecules.
+            constant = spread == 0
+            scores = (scores - mint) / np.where(constant, 1.0, spread)
+            scores[:, constant] = 0.5
+            scores = np.clip(scores, 0, 1)
+        elif self.scoring_mode == 'fixed_sigmoid':
+            # Sharpen each [0,1] score with a logistic centered at 0.5 (larger sigmoid_k = steeper):
+            # pushes scores toward 0/1, approximating REINVENT's per-component transforms. 'fixed'
+            # (no branch here) leaves the raw clipped scores untouched.
+            scores = 1.0 / (1.0 + np.exp(-self.sigmoid_k * (scores - 0.5)))
 
-        # scalarize scores for each compound
+        # Combine objectives into one reward per molecule: weighted sum across objectives.
         scalar_scores = np.sum(scores * weights, axis=1)
 
-        # rescale scores st the min value is 0, max value is 1
-        scalar_scores = (scalar_scores - np.min(scalar_scores)) / (np.max(scalar_scores) - np.min(scalar_scores))
+        if self.scoring_mode == 'batch_norm':
+            # Final batch rescale so the best molecule in the batch -> 1 and the worst -> 0, which
+            # amplifies the contrast the policy learns from. ('fixed'/'fixed_sigmoid' skip this, so
+            # their scores stay absolute.) An all-equal batch has zero range -> set everyone to 0.5.
+            rng = np.max(scalar_scores) - np.min(scalar_scores)
+            if rng == 0:
+                scalar_scores = np.full_like(scalar_scores, 0.5)
+            else:
+                scalar_scores = (scalar_scores - np.min(scalar_scores)) / rng
 
-        #return np.sum(scores*weights, axis=1), frac
         # float32 like the network and like the scorers of the REINVENT packages
         return scalar_scores.astype(np.float32), frac
 
 
 class Scorer():
-    def __init__(self, scoring_functions=None):
-        self.scoring_functions = MultiScore(scoring_functions)
+    def __init__(self, scoring_functions=None, scoring_mode='batch_norm',
+                 weights_mode='inverse_fraction', std_k=1.0, sigmoid_k=10.0):
+        self.scoring_functions = MultiScore(scoring_functions, scoring_mode=scoring_mode,
+                                            weights_mode=weights_mode, std_k=std_k, sigmoid_k=sigmoid_k)
         self.names = self.scoring_functions.names
 
     def __call__(self, smiles_list):

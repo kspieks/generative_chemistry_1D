@@ -77,7 +77,11 @@ def train_agent(gen_bias_args):
     optimizer = torch.optim.Adam(Agent.rnn.parameters(), lr=gen_bias_args.init_lr)
 
     # define scoring function(s)
-    scoring_function = Scorer(scoring_functions=gen_bias_args.scoring_functions)
+    scoring_function = Scorer(scoring_functions=gen_bias_args.scoring_functions,
+                              scoring_mode=gen_bias_args.scoring_mode,
+                              weights_mode=gen_bias_args.weights_mode,
+                              std_k=gen_bias_args.std_k,
+                              sigmoid_k=gen_bias_args.sigmoid_k)
     names = scoring_function.names
 
     # For policy based RL, we normally train on-policy and correct for the fact that more likely actions
@@ -133,7 +137,12 @@ def train_agent(gen_bias_args):
         if gen_bias_args.substructure_matching:
             score_sub = get_ss_score(vu_smiles, ss_patts)
             print(f'Num with substruct: {[str(int(si)) for si in np.sum(score_sub, axis=0)]}')
-            score = score * (1 + np.sum(ss_frac * score_sub, axis=1))
+            # Additive penalty/reward: each matched alert adds its delta (negative = penalty,
+            # positive = reward), clamped to [substructure_floor, 1]. This keeps each substructure alert's
+            # cost independent of the objective score and cannot flip the reward sign, unlike the
+            # old score*(1+sum) form.
+            score = np.clip(score + np.sum(ss_frac * score_sub, axis=1),
+                            gen_bias_args.substructure_floor, 1.0)
 
         # calculate augmented likelihood and loss
         # the reward takes the dtype and device of the network output, as in REINVENT4

@@ -182,6 +182,16 @@ class GenerativeBias:
     scoring_functions: Dict = field(default_factory=lambda: {})
     substructure_matching: Dict = field(default_factory=lambda: {})
 
+    # scoring aggregation (defaults reproduce the historical behavior)
+    scoring_mode: str = 'batch_norm'          # 'batch_norm' | 'fixed' | 'fixed_sigmoid'
+    weights_mode: str = 'inverse_fraction'    # 'inverse_fraction' | 'equal'
+    std_k: float = 1.0                        # batch_norm window width in std units
+    sigmoid_k: float = 10.0                   # steepness for 'fixed_sigmoid'
+    # substructure reward floor: final = clip(score + sum(deltas), substructure_floor, 1).
+    # Example deltas: -0.2 mild penalty, -0.5 strong discouragement, -1 forbidden, +0.2 modest reward.
+    # Floor 0 keeps rewards in [0,1]; set negative (e.g. -1) only to actively suppress forbidden groups.
+    substructure_floor: float = 0.0
+
     embedding_size: int = 128
     hidden_size: int = 512
     dropout_input: float = 0
