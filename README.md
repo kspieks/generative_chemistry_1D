@@ -70,6 +70,22 @@ The models run in float32, PyTorch's default, and the reward follows the network
 float64 network took about 3x longer (fully automated example on the CPU: 794 s vs 257 s) and showed
 no detectable difference in the generated molecules.
 
+## Formatting and linting
+
+Code style is enforced with [ruff](https://docs.astral.sh/ruff/), installed in the `dev` dependency
+group by `uv sync`. The configuration lives under `[tool.ruff]` in `pyproject.toml` (line length 100,
+double quotes, isort import ordering, and absolute imports only).
+
+```bash
+uv run ruff format gen_chem_1D tests       # auto-format in place
+uv run ruff check gen_chem_1D tests        # lint (import order, relative-import ban)
+uv run ruff check --fix gen_chem_1D tests  # apply fixable lint issues
+```
+
+To change a setting, edit `[tool.ruff]` in `pyproject.toml` and re-run `ruff format`. For example,
+to use single quotes, add `[tool.ruff.format]` with `quote-style = "single"`; to change the line
+length, edit `line-length`.
+
 ## Workflow
 
 Every step reads a yaml file (`input.yml`) and runs through a script in `gen_chem_1D/`.
@@ -100,7 +116,7 @@ summary statistics (validity, uniqueness, property distributions) instead of ind
 
 ### Postprocessing
 
-The script uses relative imports, so run it as a module and not by file path:
+Run it as a module so the package imports resolve:
 
 ```bash
 uv run python -m gen_chem_1D.data.postprocess.postprocess_generated_data --yaml_file input.yml
