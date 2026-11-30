@@ -1,5 +1,5 @@
 """
-Utility functions for featurizating molecules.
+Utility functions for featurizing molecules.
 """
 
 import numpy as np
