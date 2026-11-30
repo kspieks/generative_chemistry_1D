@@ -3,12 +3,15 @@ from typing import Dict, List
 
 MIN_HEAVY_ATOMS = 10
 MAX_HEAVY_ATOMS = 70
+# fmt: off
+# grouped by periodic table rows for readability (ruff formatting disabled for this block)
 SUPPORTED_ELEMENTS = {
     'H',
     'B', 'C', 'N', 'O', 'F',
     'P', 'S', 'Cl',
     'Br', 'I',
 }
+# fmt: on
 
 # supported predictive models with default hyperparameters
 RF_HYPERPARAMETERS = {"n_estimators": 100, "max_depth": 20, "random_state": 42}
