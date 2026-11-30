@@ -26,6 +26,9 @@ dependencies = [
 source = "https://github.com/kspieks/generative_chemistry_1D"
 
 [dependency-groups]
+dev = [
+    "ruff>=0.17.6",
+]
 # Extra packages needed only to run the notebooks
 notebooks = [
     "ipykernel>=7.4",
@@ -42,3 +45,17 @@ include = ["gen_chem_1D*"]
 # Use a uv-managed Python, not one from Anaconda or the system
 python-preference = "only-managed"
 default-groups = ["notebooks"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# isort import ordering (I) and a ban on relative imports (TID252). Broad pyflakes/
+# pycodestyle rules are intentionally not enabled yet to avoid a large churn from
+# pre-existing violations; `ruff format` handles whitespace/quotes/spacing.
+select = ["I", "TID252"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+# standardize on absolute imports (PEP 8 default)
+ban-relative-imports = "all"

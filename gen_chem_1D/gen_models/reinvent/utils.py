@@ -1,12 +1,13 @@
 """Collection of helper functions related to generative modeling."""
+
 import functools
 import os
 
 import numpy as np
 import pandas as pd
+import torch
 from rdkit import Chem
 from rdkit.Chem import inchi
-import torch
 
 
 @functools.lru_cache(maxsize=None)
@@ -26,13 +27,14 @@ def get_device():
     - The PyTorch 2.15 docs list macOS 15.0 or newer.
     - Results differ slightly from CPU and CUDA, so runs are not reproducible across devices.
     """
-    name = os.environ.get('GEN_CHEM_1D_DEVICE', 'auto').lower()
-    available = {'cpu': True,
-                 'cuda': torch.cuda.is_available(),
-                 'mps': torch.backends.mps.is_available(),
-                 }
-    if name == 'auto':
-        name = 'cuda' if available['cuda'] else 'cpu'
+    name = os.environ.get("GEN_CHEM_1D_DEVICE", "auto").lower()
+    available = {
+        "cpu": True,
+        "cuda": torch.cuda.is_available(),
+        "mps": torch.backends.mps.is_available(),
+    }
+    if name == "auto":
+        name = "cuda" if available["cuda"] else "cpu"
     elif name not in available:
         raise ValueError(f"GEN_CHEM_1D_DEVICE must be auto, cpu, cuda, or mps, got '{name}'")
     elif not available[name]:
@@ -42,9 +44,9 @@ def get_device():
 
 def Variable(tensor):
     """Wrapper for torch.autograd.Variable that also accepts
-       numpy arrays directly and automatically assigns it to
-       the device from get_device(). Be aware in case some
-       operations are better left to the CPU."""
+    numpy arrays directly and automatically assigns it to
+    the device from get_device(). Be aware in case some
+    operations are better left to the CPU."""
     if isinstance(tensor, np.ndarray):
         tensor = torch.from_numpy(tensor)
     return torch.autograd.Variable(tensor).to(get_device())
@@ -53,17 +55,17 @@ def Variable(tensor):
 def decrease_learning_rate(optimizer, decrease_by=0.01):
     """Multiplies the learning rate of the optimizer by 1 - decrease_by"""
     for param_group in optimizer.param_groups:
-        param_group['lr'] *= (1 - decrease_by)
+        param_group["lr"] *= 1 - decrease_by
 
 
 def seq_to_smiles(seqs, voc):
     """
     Takes an output sequence from the RNN and returns the corresponding SMILES.
-    
+
     Args:
         seqs: generated sequences of token indices.
         voc: Vocabulary instance.
-    
+
     Returns:
         list of SMILES strings created by decoding the sequence of indices.
     """
@@ -101,19 +103,19 @@ def get_valid_unique_smiles_idx(smiles):
             canonical_smiles.append(Chem.MolToSmiles(mol, canonical=True))
             inchi_keys.append(inchi.MolToInchiKey(mol))
         else:
-            canonical_smiles.append('')
-            inchi_keys.append('')
-    
-    df = pd.DataFrame({'smiles': canonical_smiles, 'inchi_keys': inchi_keys})
-    df_valid = df[df.inchi_keys!='']
+            canonical_smiles.append("")
+            inchi_keys.append("")
+
+    df = pd.DataFrame({"smiles": canonical_smiles, "inchi_keys": inchi_keys})
+    df_valid = df[df.inchi_keys != ""]
     v_smiles = df_valid.smiles.values.tolist()
     v_inchi_key = df_valid.inchi_keys.values.tolist()
 
-    df_valid_unique = df[(~df.inchi_keys.duplicated()) & (df.inchi_keys!='')]
+    df_valid_unique = df[(~df.inchi_keys.duplicated()) & (df.inchi_keys != "")]
     vu_smiles = df_valid_unique.smiles.values.tolist()
     vu_inchi_key = df_valid_unique.inchi_keys.values.tolist()
     vu_indices = list(df_valid_unique.index)
-    ndup = len(df[(df.inchi_keys.duplicated()) & (df.inchi_keys!='')])
+    ndup = len(df[(df.inchi_keys.duplicated()) & (df.inchi_keys != "")])
 
     return v_smiles, v_inchi_key, vu_smiles, vu_inchi_key, vu_indices, ndup
 
@@ -133,7 +135,7 @@ def get_ss_score(smiles, patts):
     Args:
         smiles: list of generated SMILES strings.
         patts: list of RDKit mols to use for substructure matching.
-    
+
     Returns:
         matrix of size num smiles x num patterns. 1 indicates match. 0 otherwise.
     """
@@ -142,5 +144,6 @@ def get_ss_score(smiles, patts):
         mol = Chem.MolFromSmiles(s)
         if mol:
             for pi, p in enumerate(patts):
-                if mol.GetSubstructMatch(p): match[si, pi] = 1
+                if mol.GetSubstructMatch(p):
+                    match[si, pi] = 1
     return match

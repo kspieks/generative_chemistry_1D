@@ -1,9 +1,9 @@
 import numpy as np
-from rdkit import Chem
 import torch
+from rdkit import Chem
 from torch.utils.data import Dataset
 
-from .utils import Variable
+from gen_chem_1D.gen_models.reinvent.utils import Variable
 
 
 class MolData(Dataset):
@@ -17,10 +17,11 @@ class MolData(Dataset):
     Returns:
         Custom PyTorch dataset for training the RNN model.
     """
+
     def __init__(self, file_path, voc):
         self.voc = voc
         self.smiles = []
-        with open(file_path, 'r') as f:
+        with open(file_path, "r") as f:
             for line in f:
                 self.smiles.append(line.strip())
 
@@ -42,7 +43,7 @@ class MolData(Dataset):
         max_length = max([seq.size(0) for seq in arr])
         collated_arr = Variable(torch.zeros(len(arr), max_length))
         for i, seq in enumerate(arr):
-            collated_arr[i, :seq.size(0)] = seq
+            collated_arr[i, : seq.size(0)] = seq
         return collated_arr
 
 
@@ -51,6 +52,7 @@ class Experience(object):
     Class for prioritized experience replay that remembers the highest scored sequences
     seen and samples from them with probabilities relative to their scores.
     """
+
     def __init__(self, voc, max_size=100):
         self.memory = []
         self.max_size = max_size
@@ -68,14 +70,14 @@ class Experience(object):
                     smiles.append(exp[0])
             self.memory = [self.memory[idx] for idx in idxs]
             # Retain highest scores
-            self.memory.sort(key = lambda x: x[1], reverse=True)
-            self.memory = self.memory[:self.max_size]
+            self.memory.sort(key=lambda x: x[1], reverse=True)
+            self.memory = self.memory[: self.max_size]
             # print("\nBest score in memory: {:.2f}".format(self.memory[0][1]))
 
     def sample(self, n):
         """Sample a batch size n of experience"""
         if len(self.memory) < n:
-            raise IndexError(f'Size of memory ({len(self)}) is less than requested sample ({n})')
+            raise IndexError(f"Size of memory ({len(self)}) is less than requested sample ({n})")
         else:
             scores = np.array([x[1] for x in self.memory])
             sample = np.random.choice(len(self), size=n, replace=False, p=scores / np.sum(scores))
@@ -94,7 +96,7 @@ class Experience(object):
         Needs a scoring function and an RNN to score the sequences.
         Using this feature means that the learning can be very biased and is typically advised against.
         """
-        with open(file_path, 'r') as f:
+        with open(file_path, "r") as f:
             smiles = []
             for line in f:
                 smile = line.strip()
