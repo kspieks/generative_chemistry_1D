@@ -5,6 +5,7 @@ Each function operates on a single SMILES string and is free of pipeline logic,
 so it is safe to import from both the preprocessing and postprocessing workflows.
 """
 
+import numpy as np
 from rdkit import Chem
 from rdkit.Chem.MolStandardize import rdMolStandardize
 
@@ -60,11 +61,11 @@ def remove_multiple_compounds(smi):
     only keep the largest molecule (i.e., longest SMILES).
     Currently not used since it's superceded by standardize() above.
     """
-    smi_list = smi.split('.')
+    smi_list = smi.split(".")
     num_mols = len(smi_list)
     if num_mols == 1:
         return smi_list[0]
-    
+
     # otherwise keep the largest molecule
     idx = np.argmax([len(s) for s in smi_list])
     return smi_list[idx]
