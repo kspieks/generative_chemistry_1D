@@ -21,7 +21,7 @@ def _multiscore(mode, wm="inverse_fraction", std_k=1.0):
         weights_mode=wm,
         std_k=std_k,
     )
-    m.scorers = [(lambda c: lambda x: S[:, c])(c) for c in range(2)]
+    m.scorers = [(lambda c: lambda x, features=None: S[:, c])(c) for c in range(2)]
     m.acclist = [0.5, 0.5]
     return m
 
@@ -71,7 +71,7 @@ def test_degenerate_batch_no_nan():
     m = SF.MultiScore(
         {"mw": [450, 550, 300, 700], "tpsa": [60, 90, 0, 140]}, scoring_mode="batch_norm"
     )
-    m.scorers = [(lambda c: lambda x: Sd[:, c])(c) for c in range(2)]
+    m.scorers = [(lambda c: lambda x, features=None: Sd[:, c])(c) for c in range(2)]
     m.acclist = [0.5, 0.5]
     g, _ = m(["C", "CC"])
     assert not np.any(np.isnan(g))
@@ -97,6 +97,25 @@ def test_additive_substructure_penalty():
     assert apply(0.0, [-0.2, -0.2], -1.0) == -0.4  # negative floor can
     assert apply(0.9, [-0.2] * 6, 0.0) == 0.0  # no sign-flip overshoot (old form gave -0.18)
     assert apply(0.5, [0.2], 0.0) == 0.7  # reward a liked scaffold
+
+
+def test_rf_predictor_reuses_shared_features():
+    """RFPredictor.predict must use a provided feature matrix and NOT re-featurize."""
+    import gen_chem_1D.pred_models.scoring_functions as sfmod
+
+    orig = sfmod.create_features
+
+    def boom(*a, **k):
+        raise AssertionError("create_features should not run when features are provided")
+
+    sfmod.create_features = boom
+    try:
+        rf = sfmod.RFPredictor.__new__(sfmod.RFPredictor)  # skip __init__ / model load
+        rf.model = type("M", (), {"predict": staticmethod(lambda X: X.sum(axis=1))})()
+        out = rf.predict(["C", "CC"], features=np.array([[1.0, 2.0], [3.0, 4.0]]))
+        assert np.allclose(out, [3.0, 7.0])
+    finally:
+        sfmod.create_features = orig
 
 
 if __name__ == "__main__":

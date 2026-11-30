@@ -64,13 +64,17 @@ class ConvertScore:
         elif len(self.scale_params) == 4:
             return 1.0 - np.abs(self.b - values) / self.w
 
-    def __call__(self, smiles_list):
-        """Make predictions for a given list of SMILES"""
-        values = self.predict(smiles_list)
+    def __call__(self, smiles_list, features=None):
+        """Make predictions for a given list of SMILES.
+
+        features: optional precomputed feature matrix. MultiScore computes it once per batch
+        and shares it across all RF models so molecules are featurized once, not once per model.
+        """
+        values = self.predict(smiles_list, features=features)
 
         return self.convert_values_to_scores(values)
 
-    def predict(self, smiles_list):
+    def predict(self, smiles_list, features=None):
         pass
 
 
@@ -123,7 +127,8 @@ class CalcProp(ConvertScore):
 
             self.func = get_num_aromatic_rings
 
-    def predict(self, smiles_list):
+    def predict(self, smiles_list, features=None):
+        # features are ignored here: RDKit properties are computed directly from the SMILES
         out = np.zeros(len(smiles_list))
         for i, smi in enumerate(smiles_list):
             mol = Chem.MolFromSmiles(smi)
@@ -141,10 +146,12 @@ class RFPredictor(ConvertScore):
         # re-read the pickle from disk
         self.model = load_rf_model(model_path)
 
-    def predict(self, smiles_list):
-        df = pd.DataFrame(smiles_list, columns=["SMILES"])
-        X = create_features(df)
-        return self.model.predict(X)
+    def predict(self, smiles_list, features=None):
+        # reuse MultiScore's shared features when provided, else featurize here (e.g. the
+        # one-off sample.py path); avoids re-featurizing the same molecules once per RF model
+        if features is None:
+            features = create_features(pd.DataFrame(smiles_list, columns=["SMILES"]))
+        return self.model.predict(features)
 
 
 class MultiScore:
@@ -231,7 +238,12 @@ class MultiScore:
                           per-component transforms; NOT identical to REINVENT 4.
         weights_mode: 'inverse_fraction' (upweight the objective fewest molecules satisfy) or 'equal'.
         """
-        scores = np.vstack([s(smiles_list) for s in self.scorers]).T
+        # featurize once per batch and share across all RF models (CalcProp ignores it),
+        # instead of each RFPredictor re-featurizing the same molecules
+        features = None
+        if any(isinstance(s, RFPredictor) for s in self.scorers):
+            features = create_features(pd.DataFrame(smiles_list, columns=["SMILES"]))
+        scores = np.vstack([s(smiles_list, features=features) for s in self.scorers]).T
         # clip scores to [0, 1]
         scores = np.clip(scores, 0, 1)
 
