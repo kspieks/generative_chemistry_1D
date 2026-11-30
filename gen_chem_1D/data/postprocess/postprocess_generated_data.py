@@ -10,8 +10,8 @@ from rdkit.Chem.MolStandardize import rdMolStandardize
 from sklearn.cluster import KMeans
 
 from gen_chem_1D.data.data_classes import Postprocess
-from gen_chem_1D.data.data_cleaning import remove_stereochemistry
 from gen_chem_1D.data.postprocess.similarity import get_top_N_most_similar
+from gen_chem_1D.data.utils.smiles_utils import remove_stereochemistry
 from gen_chem_1D.pred_models.features.featurizers import calc_morgan_fp
 from gen_chem_1D.utils.parsing import read_yaml_file
 

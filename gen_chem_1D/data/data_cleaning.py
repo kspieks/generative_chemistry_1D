@@ -1,10 +1,14 @@
 """Functions to clean and filter SMILES during data preprocessing."""
 
-import numpy as np
 from rdkit import Chem
 from rdkit.Chem import inchi
 
 from gen_chem_1D.data.data_classes import MAX_HEAVY_ATOMS, MIN_HEAVY_ATOMS, SUPPORTED_ELEMENTS
+from gen_chem_1D.data.utils.smiles_utils import (
+    canonicalize_smiles,
+    remove_stereochemistry,
+    standardize,
+)
 
 
 def filter_smiles(
@@ -38,35 +42,6 @@ def filter_smiles(
     return True
 
 
-def remove_stereochemistry(smi, canonicalize=True):
-    """Remove stereochemistry and optionally canonicalize the SMILES"""
-    mol = Chem.MolFromSmiles(smi)
-    Chem.RemoveStereochemistry(mol)
-    return Chem.MolToSmiles(mol, canonical=canonicalize)
-
-
-def canonicalize_smiles(smi):
-    """Canonicalize the SMILES string."""
-    mol = Chem.MolFromSmiles(smi)
-    return Chem.MolToSmiles(mol, canonical=True)
-
-
-def remove_multiple_compounds(smi):
-    """
-    If a SMILES string contains multiple molecules,
-    only keep the largest molecule (i.e., longest SMILES).
-    """
-    smi_list = smi.split(".")
-    num_mols = len(smi_list)
-    if num_mols == 1:
-        return smi_list[0]
-    else:
-        # keep the largest molecule
-        smi_lens = [len(s) for s in smi_list]
-        idx = np.argmax(smi_lens)
-        return smi_list[idx]
-
-
 def clean_smiles(
     df,
     min_heavy_atoms=MIN_HEAVY_ATOMS,
@@ -78,9 +53,10 @@ def clean_smiles(
     """
     Cleans the SMILES from a dataframe:
         - remove any SMILES that cannot be rendered by RDKit
+        - standardize each SMILES: keep the parent (largest) fragment and neutralize charges
         - apply additional filters based on number of heavy atoms and atom type
         - optionally remove stereochemistry and create canonical SMILES
-        - calculate InChI keys and remove duplcate entries
+        - calculate InChI keys and remove duplicate entries
     """
     print("Cleaning dataset...")
     print(f"Dataframe has {len(df)} rows")
@@ -107,8 +83,13 @@ def clean_smiles(
         "invalid_smiles", axis=1
     )  # remove the temporary column
 
-    print("If any SMILES contain multiple molecules, only the largest will be kept...")
-    df.SMILES = df.SMILES.apply(remove_multiple_compounds)
+    # standardize: keep the parent (largest) fragment and neutralize charges
+    print("Standardizing SMILES (keeping the parent fragment and neutralizing charges)...")
+    df.SMILES = df.SMILES.apply(standardize)
+    num_failed = len(df[df.SMILES.isna()])
+    if num_failed:
+        print(f"Removing {num_failed} SMILES that failed standardization")
+    df = df[~df.SMILES.isna()]
 
     # apply additional filters based on number of heavy atoms and atom type
     kwargs = {
