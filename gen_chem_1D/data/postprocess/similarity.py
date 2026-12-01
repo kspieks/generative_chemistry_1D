@@ -14,9 +14,16 @@ def get_morgan_bit_fp(smi, fp_gen=fp_gen):
     return fp_gen.GetFingerprint(mol)
 
 
-def get_sim(fp, fp_list):
-    similarities = DataStructs.BulkTanimotoSimilarity(fp, fp_list)
-    return similarities
+def _bulk_tanimoto(fp, fp_list):
+    """
+    Thin wrapper around DataStructs.BulkTanimotoSimilarity, required because
+    Boost.Python functions cannot be pickled by joblib's loky backend. Passing a
+    module-level Python function lets loky serialize a reference to it instead.
+
+        T(A, B) = c / (a + b - c)
+        c = number of bits in common (intersection of A and B)
+    """
+    return DataStructs.BulkTanimotoSimilarity(fp, fp_list)
 
 
 def get_similarity_matrix(fp_list1, fp_list2, ncpus=1):
@@ -26,13 +33,10 @@ def get_similarity_matrix(fp_list1, fp_list2, ncpus=1):
 
         Progress is measured by the number of smiles in fp_list1.
     """
-    result = Parallel(n_jobs=ncpus, backend="multiprocessing", verbose=5)(
-        delayed(get_sim)(fp, fp_list2) for fp in fp_list1
+    results = Parallel(n_jobs=ncpus, backend="loky", batch_size="auto", verbose=5)(
+        delayed(_bulk_tanimoto)(fp, fp_list2) for fp in fp_list1
     )
-
-    similarity_matrix = np.zeros((len(fp_list1), len(fp_list2)))
-    for i, res in enumerate(result):
-        similarity_matrix[i, :] = res
+    similarity_matrix = np.array(results)
 
     return similarity_matrix
 
