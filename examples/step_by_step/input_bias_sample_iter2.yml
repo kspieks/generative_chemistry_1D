@@ -39,6 +39,9 @@ gen_model:
         
         # this modifies one of the existing scaffolds within ESOL: CCOc1cc(Nc2nc3c(cc2F)ncn3C(CO)c2ccc(F)cn2)n[nH]1
         scaffold_constraint: 'CCOc1cc(Nc2nc3c(cc2F)ncn3C(*)c2ccc(*)cn2)n[nH]1'
+        # enumerate randomized SMILES of the scaffold and sample from the representation(s)
+        # whose '*' attachment points appear latest in the token sequence (default: false)
+        determine_optimal_scaffold: true
 
         pred_models:
             # must match the column names from regression_targets above

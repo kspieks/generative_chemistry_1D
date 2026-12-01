@@ -225,6 +225,9 @@ class GenerativeSample:
         output_file: csv filepath to write results to.
         batch_size: number of sequences to sample at each iteration.
         scaffold_constraint: optional SMILES containing * for controlled generation e.g., CC(*)CC.
+        determine_optimal_scaffold: when a scaffold_constraint is set, enumerate randomized SMILES
+                                    of the scaffold and sample from the representation(s) whose
+                                    attachment points appear latest in the token sequence. Defaults to False.
         embedding_size: dimension of the embedding.
         hidden_size: dimension of the hidden layers.
         dropout_input: dropout applied to the embeddings before input to RNN.
@@ -244,6 +247,7 @@ class GenerativeSample:
 
     batch_size: int = 128
     scaffold_constraint: str = ""
+    determine_optimal_scaffold: bool = False
 
     embedding_size: int = 128
     hidden_size: int = 512
