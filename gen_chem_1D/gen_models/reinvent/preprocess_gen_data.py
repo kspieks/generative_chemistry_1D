@@ -19,7 +19,7 @@ def clean_gen_data(preprocess_data_args):
     """
 
     # read in data as df
-    df = pd.read_csv(preprocess_data_args.pred_input_file)
+    df = pd.read_csv(preprocess_data_args.gen_input_file)
 
     # clean the SMILES
     df = clean_smiles(
