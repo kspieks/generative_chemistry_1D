@@ -5,9 +5,9 @@ from rdkit import Chem
 from rdkit.Chem import Descriptors
 
 _DESCRIPTOR_FNS = {
-    "MW": Descriptors.MolWt,
-    "HBA": Descriptors.NumHAcceptors,
-    "HBD": Descriptors.NumHDonors,
+    "molecular_weight": Descriptors.MolWt,
+    "num_hbond_acceptors": Descriptors.NumHAcceptors,
+    "num_hbond_donors": Descriptors.NumHDonors,
     "num_rotatable_bonds": Descriptors.NumRotatableBonds,
     "logP": Descriptors.MolLogP,
     "TPSA": Descriptors.TPSA,
@@ -18,8 +18,8 @@ def calculate_molecular_descriptors(smiles: str) -> dict[str, float]:
     """
     Calculate physicochemical descriptors for a single molecule. The descriptors
     cover the quantities used in drug-likeness screening (Lipinski's Rule of Five
-    and Veber's rules): MW, HBA, HBD, num_rotatable_bonds, logP, TPSA, and
-    num_heavy_atoms.
+    and Veber's rules): molecular_weight, num_hbond_acceptors, num_hbond_donors,
+    num_rotatable_bonds, logP, TPSA, and num_heavy_atoms.
 
     Args:
         smiles (str): a SMILES string representing the molecule.
