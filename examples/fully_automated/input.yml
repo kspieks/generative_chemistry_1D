@@ -77,3 +77,28 @@ gen_model:
             logSolubility: 
                 model: random_forest
                 path: pred_models/rf_logSolubility.pkl
+
+postprocess_data:
+    # one or more csv files of generated SMILES (each with SMILES + inchi_key columns)
+    input_files: [gen_model/generated_smiles_agent.csv]
+    output_file: gen_model/postprocessed_generated_smiles.csv
+    training_data: gen_model/esol_cleaned.smi
+
+    convert_to_standard_isotope: true
+    neutralize: true
+    add_Gnum: true
+    enumerate_stereochemistry: true
+    add_UMAP_clustering: true
+
+    calc_top_N_most_similar: true
+    top_N: 3
+    num_cpus: 6
+
+    # RDKit physicochemical descriptors (molecular_weight, logP, TPSA, etc.); on by default
+    calc_descriptors: true
+
+    # structural alerts from the in-repo rd_filters alert set (https://github.com/PatWalters/rd_filters)
+    # path is relative to this example directory; Glaxo (55 patterns) keeps the example light
+    label_structural_alerts: true
+    alert_collection_path: ../../gen_chem_1D/data/postprocess/alert_collection.csv
+    alert_rule_sets: [Glaxo]
