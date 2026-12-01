@@ -152,13 +152,12 @@ class StructuralAlertAnnotator:
             print(f"  {rule_set_name:<20} {count} patterns")
 
     # private helper
-    def _compile_and_append(self, subset_df, rule_set_label):
+    def _compile_and_append(self, subset_df):
         """
         Compile SMARTS from a DataFrame subset and append valid rules.
 
         Args:
             subset_df (pd.DataFrame): Rows from the alert collection to compile.
-            rule_set_label (str): Label to attach to each compiled rule.
 
         Returns:
             int: Number of rules successfully compiled and appended.
@@ -215,7 +214,7 @@ class StructuralAlertAnnotator:
             )
 
         subset = self._alert_df[self._alert_df["rule_set_name"] == rule_set_name]
-        n_loaded = self._compile_and_append(subset, rule_set_label=rule_set_name)
+        n_loaded = self._compile_and_append(subset)
         self._active_rule_sets.add(rule_set_name)
         print(
             f"Loaded '{rule_set_name}': {n_loaded} patterns compiled "
