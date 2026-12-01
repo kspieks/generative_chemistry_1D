@@ -275,6 +275,12 @@ class Postprocess:
                                  from the training set based on Tanimoto similarity.
         top_N: integer specifying how many training set matches to return for each generated SMILES.
         num_cpus: integer specifying how many cpus to use when calculating the similarity matrix.
+
+        calc_descriptors: boolean indicating whether to calculate RDKit physicochemical descriptors
+                          (MW, HBA, HBD, num_rotatable_bonds, logP, TPSA, num_heavy_atoms).
+        label_structural_alerts: boolean indicating whether to label structural alerts.
+        alert_collection_path: path to the rd_filters alert_collection.csv used for structural alerts.
+        alert_rule_sets: list of rule set names to apply, e.g., ["PAINS", "Glaxo"].
     """
 
     input_files: list
@@ -291,3 +297,8 @@ class Postprocess:
     calc_top_N_most_similar: bool = True
     top_N: int = 3
     num_cpus: int = 6
+
+    calc_descriptors: bool = False
+    label_structural_alerts: bool = False
+    alert_collection_path: str = ""
+    alert_rule_sets: List[str] = field(default_factory=list)

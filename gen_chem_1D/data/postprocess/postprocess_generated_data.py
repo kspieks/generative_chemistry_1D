@@ -1,49 +1,25 @@
 import argparse
 from pprint import pprint
 
-import numpy as np
 import pandas as pd
-import umap
+from joblib import Parallel, delayed
 from rdkit import Chem, RDLogger
 from rdkit.Chem import EnumerateStereoisomers, inchi
-from rdkit.Chem.MolStandardize import rdMolStandardize
-from sklearn.cluster import KMeans
 
 from gen_chem_1D.data.data_classes import Postprocess
+from gen_chem_1D.data.postprocess.clustering import calc_UMAP_clustering
 from gen_chem_1D.data.postprocess.similarity import get_top_N_most_similar
-from gen_chem_1D.data.utils.smiles_utils import remove_stereochemistry
-from gen_chem_1D.pred_models.features.featurizers import calc_morgan_fp
+from gen_chem_1D.data.postprocess.structural_alerts import StructuralAlertAnnotator
+from gen_chem_1D.data.utils.rdkit_descriptors import calculate_molecular_descriptors
+from gen_chem_1D.data.utils.smiles_utils import (
+    convert_to_standard_isotope,
+    remove_stereochemistry,
+    standardize,
+)
 from gen_chem_1D.utils.parsing import read_yaml_file
 
 lg = RDLogger.logger()
 lg.setLevel(RDLogger.ERROR)
-
-
-def standardize(smi):
-    """Clean up SMILES string by neutralizing charges."""
-    mol = Chem.MolFromSmiles(smi)
-    clean_mol = rdMolStandardize.Cleanup(mol)
-    parent_clean_mol = rdMolStandardize.FragmentParent(clean_mol)
-    uncharger = rdMolStandardize.Uncharger()
-    uncharged_parent_clean_mol = uncharger.uncharge(parent_clean_mol)
-    return Chem.MolToSmiles(uncharged_parent_clean_mol)
-
-
-def convert_to_standard_isotope(smi):
-    """
-    Sometimes REINVENT generates non-standard isotopes even if there were no examples
-    in the training set. This function will convert atoms back to their standard
-    isotopes e.g., [13C] to C or [2H] to H.
-    http://www.rdkit.org/new_docs/Cookbook.html#isomeric-smiles-without-isotopes
-    """
-    mol = Chem.MolFromSmiles(smi)
-    atom_data = [(atom, atom.GetIsotope()) for atom in mol.GetAtoms()]
-    for atom, isotope in atom_data:
-        # restore standard isotope values
-        if isotope:
-            atom.SetIsotope(0)
-    smiles = Chem.MolToSmiles(mol)
-    return smiles
 
 
 def add_G_number(df):
@@ -52,38 +28,21 @@ def add_G_number(df):
     return df
 
 
-def calc_UMAP_clustering(df):
-    """Determine UMAP projection and then cluster in the reduced dimension."""
-    # calculate fingerprint representation
-    df["fp"] = df["SMILES"].apply(calc_morgan_fp)
-    fp_vectors = np.stack(df["fp"])
-    # remove the temporary column
-    df = df.drop("fp", axis=1)
-
-    # define UMAP parameters and then transform the data
-    umap_model = umap.UMAP(
-        metric="jaccard",
-        n_neighbors=25,
-        n_components=2,
-        low_memory=False,
-        min_dist=0.001,
-    )
-    X_umap = umap_model.fit_transform(fp_vectors)
-
-    # add the projected coordinates to the df
-    df["UMAP_0"] = X_umap[:, 0]
-    df["UMAP_1"] = X_umap[:, 1]
-
-    # arbitrarily create 20 clusters
-    kmeans = KMeans(n_clusters=20, random_state=0, n_init="auto").fit(X_umap)
-    df["kmeans_cluster"] = kmeans.labels_
-
-    return df
-
-
 def postprocess_data(postprocess_data_args):
     """
     Postprocess the generated SMILES.
+
+    Steps:
+        - concatenate results from multiple generation rounds and deduplicate by InChI key
+        - optionally convert non-standard isotopes to standard isotopes
+        - optionally standardize (keep the parent fragment and neutralize charges)
+        - optionally enumerate all stereoisomers
+        - remove any generated molecules already present in the training set
+        - optionally calculate RDKit physicochemical descriptors in parallel
+        - optionally add G-number compound IDs
+        - optionally perform UMAP projection and KMeans clustering
+        - optionally compute similarity to the nearest training-set molecules
+        - optionally label structural alerts
 
     Args:
         postprocess_data_args: dataclass storing arguments for postprocessing the generated SMILES.
@@ -127,6 +86,8 @@ def postprocess_data(postprocess_data_args):
             for m in list(ennumerated):
                 chiral_smiles.append(Chem.MolToSmiles(m, canonical=True))
 
+        # enumeration creates a new DataFrame, so predicted property columns are not
+        # propagated to the enumerated stereoisomers and must be re-predicted
         df = pd.DataFrame(chiral_smiles, columns=["SMILES"])
         df["inchi_key"] = df.SMILES.apply(lambda smi: inchi.MolToInchiKey(Chem.MolFromSmiles(smi)))
         df = df.drop_duplicates(subset="inchi_key")
@@ -141,12 +102,20 @@ def postprocess_data(postprocess_data_args):
     print(f"Removing {num_overlap} generated SMILES that are already present in the training set")
     df = df[~df.inchi_key.isin(df_train.inchi_key.values)]
 
+    # calculate basic rdkit physicochemical descriptors
+    if postprocess_data_args.calc_descriptors:
+        print("Calculating RDKit physicochemical descriptors...")
+        results = Parallel(n_jobs=postprocess_data_args.num_cpus, batch_size="auto")(
+            delayed(calculate_molecular_descriptors)(smi) for smi in df["SMILES"].tolist()
+        )
+        df = pd.concat([df.reset_index(drop=True), pd.DataFrame(results)], axis=1)
+
     if postprocess_data_args.add_Gnum:
         print("Adding G-numbers...")
         df = add_G_number(df)
 
     if postprocess_data_args.add_UMAP_clustering:
-        print("Performing UMAP clustering...")
+        print("Performing UMAP projection and KMeans clustering...")
         df = calc_UMAP_clustering(df)
 
     if postprocess_data_args.calc_top_N_most_similar:
@@ -157,6 +126,13 @@ def postprocess_data(postprocess_data_args):
             top_N=postprocess_data_args.top_N,
             ncpus=postprocess_data_args.num_cpus,
         )
+
+    # label any structural alerts
+    if postprocess_data_args.label_structural_alerts:
+        print("Labelling structural alerts...")
+        annotator = StructuralAlertAnnotator(postprocess_data_args.alert_collection_path)
+        annotator.add_rule_sets(postprocess_data_args.alert_rule_sets)
+        df = annotator.label(df, n_cores=postprocess_data_args.num_cpus)
 
     df.to_csv(postprocess_data_args.output_file, index=False)
 
