@@ -1,0 +1,22 @@
+# Sample molecules from the unbiased pretrained ChEMBL prior.
+# Complements examples/chembl_kinase_selectivity, which biases this same prior
+# toward a multi-objective kinase-selectivity profile.
+gen_model:
+    sample:
+        # the pretrained prior and its Br/Cl-aware vocabulary (see that directory's README)
+        checkpoint_path: ../../pretrained_models/reinvent/chembl/Prior_ChEMBL_randomized.ckpt
+        vocab_file: ../../pretrained_models/reinvent/chembl/vocab_Br_Cl.txt
+
+        output_file: generated_smiles.csv
+
+        num_smiles: 200      # number of valid, unique molecules to collect
+        batch_size: 128      # sequences sampled per batch
+        max_len: 120         # max decoding steps (tokens), not SMILES string length
+
+        # RNN architecture must match the prior (these are the prior's settings)
+        embedding_size: 128
+        hidden_size: 512
+        temperature: 1.0
+
+        # no predictive models here; this is an unbiased sampling demo
+        pred_models: {}
