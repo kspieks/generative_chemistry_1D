@@ -5,7 +5,10 @@ from rdkit import Chem
 from rdkit.Chem import inchi
 
 from gen_chem_1D.data.data_classes import MAX_HEAVY_ATOMS, MIN_HEAVY_ATOMS, SUPPORTED_ELEMENTS
-from gen_chem_1D.data.utils.rdkit_descriptors import label_unsupported_elements
+from gen_chem_1D.data.utils.rdkit_descriptors import (
+    label_unsupported_elements,
+    num_radical_electrons,
+)
 from gen_chem_1D.data.utils.smiles_utils import (
     canonicalize_smiles,
     remove_stereochemistry,
@@ -30,8 +33,8 @@ def filter_smiles(
 
     Returns:
         None if the SMILES passes every filter, otherwise a short string naming
-        the first failure: 'too_few_heavy_atoms', 'too_many_heavy_atoms', or
-        'unsupported_element:<symbols>'.
+        the first failure: 'too_few_heavy_atoms', 'too_many_heavy_atoms',
+        'has_radical_electrons', or 'unsupported_element:<symbols>'.
     """
     mol = Chem.MolFromSmiles(smi)
     num_heavy_atoms = mol.GetNumHeavyAtoms()
@@ -39,6 +42,10 @@ def filter_smiles(
         return "too_few_heavy_atoms"
     if num_heavy_atoms > max_heavy_atoms:
         return "too_many_heavy_atoms"
+
+    # reject radical species; standardization may introduce radicals
+    if num_radical_electrons(smi) > 0:
+        return "has_radical_electrons"
 
     # reuse the single element-check implementation in rdkit_descriptors
     unsupported = label_unsupported_elements(smi, supported_elements)
