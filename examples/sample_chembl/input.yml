@@ -16,7 +16,29 @@ gen_model:
         # RNN architecture must match the prior (these are the prior's settings)
         embedding_size: 128
         hidden_size: 512
+        dropout_input: 0.0
+        dropout_hidden: 0.0
         temperature: 1.0
 
         # no predictive models here; this is an unbiased sampling demo
         pred_models: {}
+
+postprocess_data:
+    input_files: [generated_smiles.csv]
+    output_file: postprocessed_generated_smiles.csv
+
+    # an unbiased draw from the prior has no training set to compare against, so
+    # skip the training-overlap and similarity steps and keep the rest light
+    remove_training_overlap: false
+    calc_top_N_most_similar: false
+    add_UMAP_clustering: false
+    enumerate_stereochemistry: false
+
+    convert_to_standard_isotope: true
+    neutralize: true
+    add_Gnum: true
+
+    # label each generated molecule with RDKit descriptors (molecular_weight, logP, TPSA, etc.)
+    calc_descriptors: true
+
+    num_cpus: 4

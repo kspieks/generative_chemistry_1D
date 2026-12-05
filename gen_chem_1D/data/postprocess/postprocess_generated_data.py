@@ -92,15 +92,20 @@ def postprocess_data(postprocess_data_args):
         df["inchi_key"] = df.SMILES.apply(lambda smi: inchi.MolToInchiKey(Chem.MolFromSmiles(smi)))
         df = df.drop_duplicates(subset="inchi_key")
 
+    # load training data only if a step below needs it
+    df_train = None
+    if postprocess_data_args.remove_training_overlap or postprocess_data_args.calc_top_N_most_similar:
+        df_train = pd.read_csv(postprocess_data_args.training_data, header=None)
+        df_train.columns = ["SMILES"]
+        df_train["inchi_key"] = df_train.SMILES.apply(
+            lambda smi: inchi.MolToInchiKey(Chem.MolFromSmiles(smi))
+        )
+
     # remove any generated smiles that are already present in the training set
-    df_train = pd.read_csv(postprocess_data_args.training_data, header=None)
-    df_train.columns = ["SMILES"]
-    df_train["inchi_key"] = df_train.SMILES.apply(
-        lambda smi: inchi.MolToInchiKey(Chem.MolFromSmiles(smi))
-    )
-    num_overlap = len(df[df.inchi_key.isin(df_train.inchi_key.values)])
-    print(f"Removing {num_overlap} generated SMILES that are already present in the training set")
-    df = df[~df.inchi_key.isin(df_train.inchi_key.values)]
+    if postprocess_data_args.remove_training_overlap:
+        num_overlap = len(df[df.inchi_key.isin(df_train.inchi_key.values)])
+        print(f"Removing {num_overlap} generated SMILES that are already present in the training set")
+        df = df[~df.inchi_key.isin(df_train.inchi_key.values)]
 
     # calculate basic rdkit physicochemical descriptors
     if postprocess_data_args.calc_descriptors:

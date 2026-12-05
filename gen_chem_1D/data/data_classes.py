@@ -265,6 +265,9 @@ class Postprocess:
         input_files: list of csv file(s) containing generated SMILES.
         output_file: path to write the postprocessed SMILES to.
         training_data: path to text file containing the training SMILES.
+        remove_training_overlap: boolean indicating whether to drop generated SMILES already present
+                                 in training_data. Set False to postprocess a sample with no training
+                                 set to compare against (e.g., an unbiased draw from a pretrained prior).
 
         convert_to_standard_isotope: boolean indicating whether to convert atoms to their standard isotopes.
                                      e.g., [13C] to C or [2H] to H.
@@ -293,6 +296,7 @@ class Postprocess:
 
     training_data: str = "cleaned_mols.smi"
 
+    remove_training_overlap: bool = True
     convert_to_standard_isotope: bool = True
     neutralize: bool = True
     add_Gnum: bool = True

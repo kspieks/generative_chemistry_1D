@@ -11,3 +11,6 @@ set -euo pipefail
 REPO_ROOT=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 
 uv run python "$REPO_ROOT/gen_chem_1D/gen_models/reinvent/sample.py" --yaml_file input.yml
+
+# postprocess the generated sample to label each molecule with RDKit descriptors
+uv run python "$REPO_ROOT/gen_chem_1D/data/postprocess/postprocess_generated_data.py" --yaml_file input.yml
