@@ -4,6 +4,8 @@ import numpy as np
 from rdkit import Chem
 from rdkit.Chem import Descriptors
 
+from gen_chem_1D.data.data_classes import SUPPORTED_ELEMENTS
+
 _DESCRIPTOR_FNS = {
     "molecular_weight": Descriptors.MolWt,
     "num_hbond_acceptors": Descriptors.NumHAcceptors,
@@ -35,3 +37,34 @@ def calculate_molecular_descriptors(smiles: str) -> dict[str, float]:
     result = {k: fn(mol) for k, fn in _DESCRIPTOR_FNS.items()}
     result["num_heavy_atoms"] = mol.GetNumHeavyAtoms()
     return result
+
+
+def num_radical_electrons(smi):
+    """Return the number of radical electrons, or NaN if the SMILES is unparseable."""
+    mol = Chem.MolFromSmiles(smi)
+    if mol is None:
+        return np.nan
+    return Descriptors.NumRadicalElectrons(mol)
+
+
+def get_formal_charge(smi):
+    """Return the net formal charge, or NaN if the SMILES is unparseable."""
+    mol = Chem.MolFromSmiles(smi)
+    if mol is None:
+        return np.nan
+    return Chem.GetFormalCharge(mol)
+
+
+def label_unsupported_elements(smi, supported_elements=SUPPORTED_ELEMENTS):
+    """
+    Return the set of element symbols in the molecule that are not in
+    supported_elements, or None if all elements are supported (or the SMILES is
+    unparseable, in which case there is nothing to report).
+    """
+    mol = Chem.MolFromSmiles(smi)
+    if mol is None:
+        return None
+    unsupported = {
+        atom.GetSymbol() for atom in mol.GetAtoms() if atom.GetSymbol() not in supported_elements
+    }
+    return unsupported or None

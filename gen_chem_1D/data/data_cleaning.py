@@ -1,9 +1,11 @@
 """Functions to clean and filter SMILES during data preprocessing."""
 
+import pandas as pd
 from rdkit import Chem
 from rdkit.Chem import inchi
 
 from gen_chem_1D.data.data_classes import MAX_HEAVY_ATOMS, MIN_HEAVY_ATOMS, SUPPORTED_ELEMENTS
+from gen_chem_1D.data.utils.rdkit_descriptors import label_unsupported_elements
 from gen_chem_1D.data.utils.smiles_utils import (
     canonicalize_smiles,
     remove_stereochemistry,
@@ -18,28 +20,32 @@ def filter_smiles(
     supported_elements=SUPPORTED_ELEMENTS,
 ):
     """
-    Filter SMILES based on number of heavy atoms and atom types.
+    Check a SMILES against the heavy-atom-count and supported-element filters.
 
     Args:
-        smi (str): SMILES string.
+        smi (str): SMILES string (must be parseable by RDKit).
         min_heavy_atoms (int): minimum number of heavy atoms.
         max_heavy_atoms (int): maximum number of heavy atoms.
-        supported_elements (set): set of supported elements.
+        supported_elements (set): set of supported element symbols.
 
     Returns:
-        boolean: whether the SMILES passed the filters.
+        None if the SMILES passes every filter, otherwise a short string naming
+        the first failure: 'too_few_heavy_atoms', 'too_many_heavy_atoms', or
+        'unsupported_element:<symbols>'.
     """
     mol = Chem.MolFromSmiles(smi)
+    num_heavy_atoms = mol.GetNumHeavyAtoms()
+    if num_heavy_atoms < min_heavy_atoms:
+        return "too_few_heavy_atoms"
+    if num_heavy_atoms > max_heavy_atoms:
+        return "too_many_heavy_atoms"
 
-    # reject molecule that is too small or too big
-    if not min_heavy_atoms <= mol.GetNumHeavyAtoms() <= max_heavy_atoms:
-        return False
+    # reuse the single element-check implementation in rdkit_descriptors
+    unsupported = label_unsupported_elements(smi, supported_elements)
+    if unsupported is not None:
+        return f"unsupported_element:{','.join(sorted(unsupported))}"
 
-    # reject molecule that contains unsupported atom types
-    if not all([atom.GetSymbol() in supported_elements for atom in mol.GetAtoms()]):
-        return False
-
-    return True
+    return None
 
 
 def clean_smiles(
@@ -51,78 +57,100 @@ def clean_smiles(
     canonicalize=True,
 ):
     """
-    Cleans the SMILES from a dataframe:
-        - remove any SMILES that cannot be rendered by RDKit
-        - standardize each SMILES: keep the parent (largest) fragment and neutralize charges
-        - apply additional filters based on number of heavy atoms and atom type
-        - optionally remove stereochemistry and create canonical SMILES
-        - calculate InChI keys and remove duplicate entries
+    Clean the SMILES in a dataframe and report what was discarded.
+
+    Steps:
+        - drop rows with a missing SMILES
+        - drop SMILES that cannot be parsed by RDKit
+        - standardize each SMILES (keep the parent fragment and neutralize charges)
+        - filter by heavy-atom count and supported elements
+        - optionally remove stereochemistry and canonicalize
+        - deduplicate by InChI key
+
+    Args:
+        df: dataframe with a 'SMILES' column.
+        min_heavy_atoms (int): minimum number of heavy atoms.
+        max_heavy_atoms (int): maximum number of heavy atoms.
+        supported_elements (set): set of supported element symbols.
+        remove_stereo (bool): whether to strip stereochemistry.
+        canonicalize (bool): whether to canonicalize the SMILES.
+
+    Returns:
+        (kept_df, discarded_df). discarded_df holds every removed row with its
+        original columns plus a 'discard_reason' column, so exclusions stay
+        traceable (e.g., to show a chemist why a molecule was dropped).
     """
     print("Cleaning dataset...")
     print(f"Dataframe has {len(df)} rows")
 
-    # make sure appropriate columns are present
     if "SMILES" not in df.columns:
         raise ValueError("Column containing SMILES strings must be labeled as 'SMILES'.")
 
-    # remove any rows that are missing a SMILES string
-    num_nan = len(df[df.SMILES.isna()])
-    print(f"Removing {num_nan} rows that are missing a SMILES string")
+    df = df.copy()
+    discarded = []
+
+    def _record_discarded(rows, reason):
+        if len(rows):
+            rows = rows.copy()
+            rows["discard_reason"] = reason
+            discarded.append(rows)
+
+    # 1. missing SMILES
+    missing = df[df.SMILES.isna()]
+    _record_discarded(missing, "missing_smiles")
+    print(f"Removing {len(missing)} rows that are missing a SMILES string")
     df = df[~df.SMILES.isna()]
 
-    # remove any SMILES that cannot be rendered by RDKit
-    df["invalid_smiles"] = df.SMILES.apply(
-        lambda smi: True if Chem.MolFromSmiles(smi) is None else False
-    )
-    df_invalid = df.query("invalid_smiles == True")
-    print(f"Removing {len(df_invalid)} invalid SMILES that could not be rendered by RDKit")
-    if len(df_invalid):
-        for smi in df_invalid.SMILES:
-            print(smi)
-    df = df.query("invalid_smiles == False").drop(
-        "invalid_smiles", axis=1
-    )  # remove the temporary column
+    # 2. unparseable SMILES that cannot be rendered by RDKit
+    invalid_mask = df.SMILES.apply(lambda smi: Chem.MolFromSmiles(smi) is None)
+    _record_discarded(df[invalid_mask], "unparseable")
+    print(f"Removing {int(invalid_mask.sum())} invalid SMILES that could not be rendered by RDKit")
+    df = df[~invalid_mask]
 
-    # standardize: keep the parent (largest) fragment and neutralize charges
+    # 3. standardize (keep the parent fragment and neutralize charges)
     print("Standardizing SMILES (keeping the parent fragment and neutralizing charges)...")
-    df.SMILES = df.SMILES.apply(standardize)
-    num_failed = len(df[df.SMILES.isna()])
-    if num_failed:
-        print(f"Removing {num_failed} SMILES that failed standardization")
-    df = df[~df.SMILES.isna()]
+    standardized = df.SMILES.apply(standardize)
+    std_fail_mask = standardized.isna()
+    _record_discarded(df[std_fail_mask], "standardization_failed")
+    if std_fail_mask.any():
+        print(f"Removing {int(std_fail_mask.sum())} SMILES that failed standardization")
+    df = df[~std_fail_mask].copy()
+    df["SMILES"] = standardized[~std_fail_mask]
 
-    # apply additional filters based on number of heavy atoms and atom type
-    kwargs = {
-        "min_heavy_atoms": min_heavy_atoms,
-        "max_heavy_atoms": max_heavy_atoms,
-        "supported_elements": supported_elements,
-    }
-    df["filtered_smiles"] = df.SMILES.apply(filter_smiles, **kwargs)
-    df_invalid = df.query("filtered_smiles == False")
-    print(
-        f"\nRemoving {len(df_invalid)} SMILES that did not pass the filters based on number of heavy atoms and supported atom types"
+    # 4. heavy-atom-count and supported-element filters
+    reasons = df.SMILES.apply(
+        lambda smi: filter_smiles(smi, min_heavy_atoms, max_heavy_atoms, supported_elements)
     )
-    if len(df_invalid):
-        for smi in df_invalid.SMILES:
-            print(smi)
-    df = df.query("filtered_smiles == True").drop(
-        "filtered_smiles", axis=1
-    )  # remove the temporary column
+    filter_fail_mask = reasons.notna()
+    if filter_fail_mask.any():
+        failed = df[filter_fail_mask].copy()
+        failed["discard_reason"] = reasons[filter_fail_mask]
+        discarded.append(failed)
+    print(
+        f"Removing {int(filter_fail_mask.sum())} SMILES that did not pass the "
+        "heavy-atom-count or supported-element filters"
+    )
+    df = df[~filter_fail_mask].copy()
 
-    # optionally remove stereochemistry and create canonical SMILES
+    # 5. optionally remove stereochemistry and canonicalize
     if remove_stereo:
-        print("\nRemoving stereochemistry from all SMILES")
-        df.SMILES = df.SMILES.apply(remove_stereochemistry, canonicalize=canonicalize)
+        print("Removing stereochemistry from all SMILES")
+        df["SMILES"] = df.SMILES.apply(remove_stereochemistry, canonicalize=canonicalize)
     elif canonicalize:
-        df.SMILES = df.SMILES.apply(canonicalize_smiles)
+        df["SMILES"] = df.SMILES.apply(canonicalize_smiles)
 
-    # get InChI keys and remove duplicate compounds
+    # 6. deduplicate by InChI key
     df["inchi_key"] = df.SMILES.apply(lambda smi: inchi.MolToInchiKey(Chem.MolFromSmiles(smi)))
-    num_duplicated = df.duplicated(subset=["inchi_key"]).sum()
-    print(
-        f"Only unique InChI keys will be kept i.e., removing {num_duplicated} compounds that appear multiple times"
-    )
-    df = df.drop_duplicates(subset="inchi_key")
+    dup_mask = df.duplicated(subset=["inchi_key"])
+    _record_discarded(df[dup_mask], "duplicate_inchi_key")
+    print(f"Removing {int(dup_mask.sum())} compounds with a duplicate InChI key")
+    df = df[~dup_mask].copy()
+
     print(f"Final cleaned file has {len(df)} rows\n")
 
-    return df
+    if discarded:
+        discarded_df = pd.concat(discarded, ignore_index=True)
+    else:
+        discarded_df = pd.DataFrame(columns=[*df.columns, "discard_reason"])
+
+    return df, discarded_df

@@ -21,7 +21,7 @@ def clean_pred_data(preprocess_data_args):
     df = pd.read_csv(preprocess_data_args.pred_input_file)
 
     # clean the SMILES
-    df = clean_smiles(
+    df, _discarded = clean_smiles(
         df,
         min_heavy_atoms=preprocess_data_args.min_heavy_atoms,
         max_heavy_atoms=preprocess_data_args.max_heavy_atoms,
