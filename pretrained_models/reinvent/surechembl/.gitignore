@@ -1,0 +1,2 @@
+# the prior checkpoints are large (~16.7 MB each); fetch them with download_checkpoints.sh
+*.ckpt
