@@ -21,7 +21,7 @@ def calculate_molecular_descriptors(smiles: str) -> dict[str, float]:
     Calculate physicochemical descriptors for a single molecule. The descriptors
     cover the quantities used in drug-likeness screening (Lipinski's Rule of Five
     and Veber's rules): molecular_weight, num_hbond_acceptors, num_hbond_donors,
-    num_rotatable_bonds, logP, TPSA, and num_heavy_atoms.
+    num_rotatable_bonds, logP, TPSA, num_heavy_atoms, num_rings, and max_ring_size.
 
     Args:
         smiles (str): a SMILES string representing the molecule.
@@ -32,11 +32,26 @@ def calculate_molecular_descriptors(smiles: str) -> dict[str, float]:
     """
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
-        return {k: np.nan for k in [*_DESCRIPTOR_FNS, "num_heavy_atoms"]}
+        return {
+            k: np.nan for k in [*_DESCRIPTOR_FNS, "num_heavy_atoms", "num_rings", "max_ring_size"]
+        }
 
     result = {k: fn(mol) for k, fn in _DESCRIPTOR_FNS.items()}
     result["num_heavy_atoms"] = mol.GetNumHeavyAtoms()
+    num_rings, max_ring_size = ring_counts(mol)
+    result["num_rings"] = num_rings
+    result["max_ring_size"] = max_ring_size
     return result
+
+
+def ring_counts(mol):
+    """
+    Return (num_rings, max_ring_size) for a parsed RDKit molecule, where num_rings
+    is the number of SSSR rings and max_ring_size is the largest ring's size (0 for
+    an acyclic molecule).
+    """
+    atom_rings = mol.GetRingInfo().AtomRings()
+    return len(atom_rings), max((len(ring) for ring in atom_rings), default=0)
 
 
 def num_radical_electrons(smi):

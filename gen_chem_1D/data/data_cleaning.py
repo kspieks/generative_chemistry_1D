@@ -8,6 +8,7 @@ from gen_chem_1D.data.data_classes import MAX_HEAVY_ATOMS, MIN_HEAVY_ATOMS, SUPP
 from gen_chem_1D.data.utils.rdkit_descriptors import (
     label_unsupported_elements,
     num_radical_electrons,
+    ring_counts,
 )
 from gen_chem_1D.data.utils.smiles_utils import (
     canonicalize_smiles,
@@ -21,6 +22,8 @@ def filter_smiles(
     min_heavy_atoms=MIN_HEAVY_ATOMS,
     max_heavy_atoms=MAX_HEAVY_ATOMS,
     supported_elements=SUPPORTED_ELEMENTS,
+    max_rings=None,
+    max_ring_size=None,
 ):
     """
     Check a SMILES against the heavy-atom-count and supported-element filters.
@@ -30,11 +33,14 @@ def filter_smiles(
         min_heavy_atoms (int): minimum number of heavy atoms.
         max_heavy_atoms (int): maximum number of heavy atoms.
         supported_elements (set): set of supported element symbols.
+        max_rings (int | None): if set, reject molecules with more than this many rings.
+        max_ring_size (int | None): if set, reject molecules containing a ring larger than this.
 
     Returns:
         None if the SMILES passes every filter, otherwise a short string naming
         the first failure: 'too_few_heavy_atoms', 'too_many_heavy_atoms',
-        'has_radical_electrons', or 'unsupported_element:<symbols>'.
+        'has_radical_electrons', 'unsupported_element:<symbols>', 'too_many_rings',
+        or 'ring_too_large'.
     """
     mol = Chem.MolFromSmiles(smi)
     num_heavy_atoms = mol.GetNumHeavyAtoms()
@@ -52,6 +58,14 @@ def filter_smiles(
     if unsupported is not None:
         return f"unsupported_element:{','.join(sorted(unsupported))}"
 
+    # optional ring filters (off unless a limit is provided; project-specific)
+    if max_rings is not None or max_ring_size is not None:
+        n_rings, largest_ring = ring_counts(mol)
+        if max_rings is not None and n_rings > max_rings:
+            return "too_many_rings"
+        if max_ring_size is not None and largest_ring > max_ring_size:
+            return "ring_too_large"
+
     return None
 
 
@@ -62,6 +76,8 @@ def clean_smiles(
     supported_elements=SUPPORTED_ELEMENTS,
     remove_stereo=True,
     canonicalize=True,
+    max_rings=None,
+    max_ring_size=None,
 ):
     """
     Clean the SMILES in a dataframe and report what was discarded.
@@ -81,6 +97,8 @@ def clean_smiles(
         supported_elements (set): set of supported element symbols.
         remove_stereo (bool): whether to strip stereochemistry.
         canonicalize (bool): whether to canonicalize the SMILES.
+        max_rings (int | None): if set, drop molecules with more than this many rings.
+        max_ring_size (int | None): if set, drop molecules with a ring larger than this.
 
     Returns:
         (kept_df, discarded_df). discarded_df holds every removed row with its
@@ -126,7 +144,9 @@ def clean_smiles(
 
     # 4. heavy-atom-count and supported-element filters
     reasons = df.SMILES.apply(
-        lambda smi: filter_smiles(smi, min_heavy_atoms, max_heavy_atoms, supported_elements)
+        lambda smi: filter_smiles(
+            smi, min_heavy_atoms, max_heavy_atoms, supported_elements, max_rings, max_ring_size
+        )
     )
     filter_fail_mask = reasons.notna()
     if filter_fail_mask.any():
