@@ -13,6 +13,12 @@ class MultiGRU(nn.Module):
     """
     Implements a three layer GRU cell including an embedding layer
     and an output linear layer back to the size of the vocabulary.
+
+    embedding_size defaults to 128, which is sufficient to encode token
+    identity for a SMILES vocabulary of only ~50 tokens. 
+    A 256 embedding (as in REINVENT 4) widens the first RNN layer. 
+    Currently unclear if the additional parameters improve performance at this vocabulary size.
+    Hypothesis is that capacity is set by the hidden size and training data, not the embedding.
     """
 
     def __init__(
