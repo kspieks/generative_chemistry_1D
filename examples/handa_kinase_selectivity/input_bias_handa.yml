@@ -1,0 +1,66 @@
+# REINVENT bias config for the Handa CDK2-selectivity task (E3).
+#
+# Objectives: potent on CDK2 (pXC50 >= 7), inactive on GSK3 and EGFR (<= 6), within lipophilicity
+# [1,3], logS [-7,-4], and MW [450,550] windows, avoiding 8 substructure alerts. Absolute activity
+# cutoffs (Handa et al. 2023 tiers: high/ultra-high >= 7, low <= 6).
+#
+# Scoring aggregation is the E2 recommendation (batch_norm + inverse_fraction, std_k 1.0,
+# substructure_floor 0.0); E3 tests whether that recommendation holds on this domain.
+#
+# Run from this directory (examples/handa_kinase_selectivity/):
+#     mkdir -p gen_model
+#     ../../.venv/bin/python -m gen_chem_1D.gen_models.reinvent.train_agent \
+#         --yaml_file input_bias_handa.yml
+# Models: train first with input_pred_models.yml / input_lipo.yml / input_esol.yml (see README).
+
+gen_model:
+    bias:
+        prior_checkpoint_path: ../../pretrained_models/reinvent/chembl/Prior_ChEMBL_randomized.ckpt
+        agent_checkpoint_path: ../../pretrained_models/reinvent/chembl/Prior_ChEMBL_randomized.ckpt
+        vocab_file: ../../pretrained_models/reinvent/chembl/vocab_Br_Cl.txt
+        agent_save_path: gen_model/biased_agent_handa.ckpt
+
+        batch_size: 64
+        init_lr: 0.0005
+        num_steps: 100
+        reward_multiplier: 80
+
+        scoring_mode: batch_norm          # 'batch_norm' | 'fixed' | 'fixed_sigmoid'
+        weights_mode: inverse_fraction    # 'inverse_fraction' | 'equal'
+        std_k: 1.0                        # batch_norm window width in std units
+        substructure_floor: 0.0           # final = clip(score + sum(deltas), floor, 1)
+
+        # scale = [acceptable, worst, best] (3 values) or [acc_lo, acc_hi, worst_lo, worst_hi] (4).
+        # CDK2 maximize (best high); GSK3/EGFR minimize (best low). Ranges from the cleaned datasets.
+        scoring_functions:
+            rf_cdk2:
+                model_path: pred_models/rf_cdk2.pkl
+                scale: [7.0, 2.91, 10.00]
+            rf_gsk3:
+                model_path: pred_models/rf_gsk3.pkl
+                scale: [6.0, 10.89, 1.30]
+            rf_egfr:
+                model_path: pred_models/rf_egfr.pkl
+                scale: [6.0, 11.52, 1.60]
+            rf_lipo:
+                model_path: pred_models/rf_lipo.pkl
+                scale: [1, 3, 0, 4]
+            rf_logSolubility:
+                model_path: pred_models/rf_logSolubility.pkl
+                scale: [-7, -4, -8, 0]
+            mw:
+                - 450
+                - 550
+                - 300
+                - 700
+
+        substructure_matching:
+            smarts:
+                'N[NH2]': -0.2                                                               # hydrazine
+                '[N+](=O)[O-]': -0.2                                                         # aromatic nitro
+                'C=!@CC=[O,S]': -0.2                                                         # Michael acceptor
+                'n2(-[#6]:1:[!#1]:[#6]:[#6]:[#6]:[#6]:1)c(cc(c2-[#6;X4])-[#1])-[#6;X4]': -0.2  # pyrrole (PAINS)
+                'C(=C)1SC(=S)NC(=O)1': -0.2                                                  # rhodanine (PAINS)
+                'C1[O,S,N]C1': -0.2                                                          # epoxide/aziridine
+                'N=C=[S,O]': -0.2                                                            # isocyanate/isothiocyanate
+                'O=C1[#6]~[#6]C(=O)[#6]~[#6]1': -0.2                                         # quinone

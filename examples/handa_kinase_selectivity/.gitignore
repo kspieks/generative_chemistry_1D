@@ -1,0 +1,9 @@
+# Trained RF models are large and regenerate from the committed data + input_*.yml configs
+# (fixed random_state); see the README. The small rf_*_preds.csv files are kept.
+pred_models/*.pkl
+
+# Training logs
+*.log
+
+# Downloaded Handa Supporting Datasets (xlsx) — regenerate data/ with prepare_data.py
+handa_supporting_data/

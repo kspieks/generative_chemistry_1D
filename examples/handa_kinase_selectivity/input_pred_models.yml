@@ -1,0 +1,13 @@
+pred_model:
+    # combined file with one column per Handa target (NaN where not measured);
+    # train_rf drops NaN per target, so each RF trains on its populated rows.
+    # drd2/adrb2 (GPCRs) are trained only for the E3 smoke test / a future GPCR sub-study.
+    input_file: data/handa_combined.csv
+    regression_targets: [cdk2, gsk3, egfr, drd2, adrb2]
+    save_dir: pred_models
+
+    model: random_forest
+    hyperparameters:
+        n_estimators: 100
+        max_depth: 20
+        random_state: 42
