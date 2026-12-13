@@ -110,7 +110,12 @@ capped at 1000).
   reproducing known chemotypes, low values mean it is exploring novel chemical space. Because
   InChIKey novelty saturates at 1.00 here, nn_sim is the metric that actually captures
   closeness-to-actives; the observed ≈0.17 indicates the generated molecules are structurally
-  distinct from the training actives rather than near-duplicates.
+  distinct from the training actives rather than near-duplicates. The harness computes this inline;
+  it is the batch mean of the per-molecule nearest-neighbour similarity that the repo's
+  `gen_chem_1D/data/postprocess/similarity.py::get_top_N_most_similar` reports as `match1_sim`. One
+  difference: the harness uses a non-chiral Morgan r3/2048 fingerprint, whereas
+  `get_top_N_most_similar` includes chirality, so absolute nn_sim values are not directly comparable
+  between the two (the arm-to-arm comparison is unaffected, since every arm uses the same fingerprint).
 
 ## Results
 
