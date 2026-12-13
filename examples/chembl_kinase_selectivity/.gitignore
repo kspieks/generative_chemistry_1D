@@ -1,0 +1,7 @@
+# Trained RF models are midly large (~94 MB total). Avoid committing since they can be
+# regenerated from the committed  data + input_*.yml configs (random_state is fixed); see the README.
+# The small rf_*_preds.csv prediction files are kept for the model-quality parity plots.
+pred_models/*.pkl
+
+# Training logs
+*.log
