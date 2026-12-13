@@ -1,0 +1,12 @@
+pred_model:
+    # combined file with one column per kinase target (NaN where not measured);
+    # train_rf drops NaN per target, so each RF trains on its populated rows.
+    input_file: data/kinase_combined.csv
+    regression_targets: [vegfr2, flt3, fgfr1, csf1r]
+    save_dir: pred_models
+
+    model: random_forest
+    hyperparameters:
+        n_estimators: 100
+        max_depth: 20
+        random_state: 42
