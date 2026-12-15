@@ -104,6 +104,17 @@ def clean_smiles(
         (kept_df, discarded_df). discarded_df holds every removed row with its
         original columns plus a 'discard_reason' column, so exclusions stay
         traceable (e.g., to show a chemist why a molecule was dropped).
+
+        Optional audit: discarded_df captures every dropped row and why. For surviving
+        rows, the returned kept_df keeps the input index in memory, so a net
+        before->after is available by joining the pre-clean SMILES on that index
+        immediately after cleaning. However, that index is not persisted by
+        to_csv(index=False); to link before/after across saved files, carry an
+        explicit id column on the input instead (kept_df preserves extra columns). 
+        For a full per-transformation audit (before/after at each
+        standardization step), consider CleanMol:
+        https://github.com/nurtilekgalimov/cleanmol (overview:
+        https://www.linkedin.com/posts/nurtilek-galimov-258ab5107_cheminformatics-drugdiscovery-machinelearning-share-7448748923533336576-XAsS/).
     """
     print("Cleaning dataset...")
     print(f"Dataframe has {len(df)} rows")
