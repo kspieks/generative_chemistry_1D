@@ -97,7 +97,8 @@ def train(args, workdir, max_steps):
 
         seqs, _, _ = Agent.sample(batch_size=args.batch_size, max_length=args.max_len)
         Agent.rnn.train()
-        agent_likelihood, entropy = Agent.likelihood(Variable(seqs))
+        # mask_after_eos=False: reproduce this frozen experiment (run before post-EOS masking default)
+        agent_likelihood, entropy = Agent.likelihood(Variable(seqs), mask_after_eos=False)
         Agent.rnn.eval()
 
         unique_idxs = get_unique_indices(seqs)
@@ -117,7 +118,7 @@ def train(args, workdir, max_steps):
                 snapshots[step + 1] = {k: v.clone() for k, v in Agent.rnn.state_dict().items()}
             continue
 
-        prior_likelihood, _ = Prior.likelihood(Variable(seqs))
+        prior_likelihood, _ = Prior.likelihood(Variable(seqs), mask_after_eos=False)
         score, frac = scoring_function(vu_smiles)
 
         if args.substructure_matching:

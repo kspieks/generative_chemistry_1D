@@ -87,12 +87,17 @@ class RNN:
         self.voc = voc
         self.temperature = temperature
 
-    def likelihood(self, target):
+    def likelihood(self, target, mask_after_eos=True):
         """
         Retrieves the likelihood of a given sequence.
 
         Args:
             target: (batch_size * sequence_lenght) A batch of sequences.
+            mask_after_eos: if True (default), ignore positions strictly after each sequence's first
+                EOS when accumulating the NLL and entropy. The molecule ends at EOS, so post-EOS
+                tokens (fixed-length-sampler artifacts) are not part of its likelihood; this is the
+                correct behavior and is the repo default. Pass False only to reproduce the legacy
+                unmasked behavior (e.g. the committed E1/E2/E3/E2.1 experiment harnesses).
 
         Outputs:
             log_probs: (batch_size) Log likelihood for each example.
@@ -104,6 +109,12 @@ class RNN:
         x = torch.cat((start_token, target[:, :-1]), 1)
         h = self.rnn.init_h(batch_size)
 
+        if mask_after_eos:
+            # include every position up to and including each sequence's first EOS, exclude after.
+            is_eos = (target.long() == self.voc.vocab["EOS"])
+            eos_before = torch.cumsum(is_eos.long(), dim=1) - is_eos.long()
+            keep = (eos_before == 0).float()  # (batch, seq): 1 up to & incl first EOS, 0 after
+
         log_probs = Variable(torch.zeros(batch_size))
         entropy = Variable(torch.zeros(batch_size))
         for step in range(seq_length):
@@ -112,8 +123,13 @@ class RNN:
             logits, h = self.rnn(x[:, step], h)
             log_prob = F.log_softmax(logits / self.temperature, dim=1)  # batch size x vocab size
             prob = F.softmax(logits / self.temperature, dim=1)  # batch size x vocab size
-            log_probs += NLLLoss(log_prob, target[:, step])  # batch size
-            entropy += -torch.sum((log_prob * prob), 1)  # batch size
+            step_nll = NLLLoss(log_prob, target[:, step])  # batch size
+            step_entropy = -torch.sum((log_prob * prob), 1)  # batch size
+            if mask_after_eos:
+                step_nll = step_nll * keep[:, step]
+                step_entropy = step_entropy * keep[:, step]
+            log_probs += step_nll
+            entropy += step_entropy
         return log_probs, entropy
 
     def sample(self, batch_size=128, max_length=140):

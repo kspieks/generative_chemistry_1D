@@ -111,7 +111,8 @@ def train(cond, max_steps, init_lr, warmup, reward_mult, floor, batch_size=64, m
         else:
             for g in opt.param_groups: g['lr'] *= 0.98
         seqs, _, _ = Agent.sample(batch_size=batch_size, max_length=max_len)
-        Agent.rnn.train(); agent_ll, _ = Agent.likelihood(Variable(seqs)); Agent.rnn.eval()
+        # mask_after_eos=False: reproduce this frozen experiment (run before post-EOS masking default)
+        Agent.rnn.train(); agent_ll, _ = Agent.likelihood(Variable(seqs), mask_after_eos=False); Agent.rnn.eval()
         ui = get_unique_indices(seqs); seqs = seqs[ui]; agent_ll = agent_ll[ui]
         gen = seq_to_smiles(seqs, voc)
         _, _, vu, vu_keys, vu_idx, _ = get_valid_unique_smiles_idx(gen)
@@ -121,7 +122,7 @@ def train(cond, max_steps, init_lr, warmup, reward_mult, floor, batch_size=64, m
             if (step + 1) in SNAP_STEPS:
                 snaps[step + 1] = {k: v.clone() for k, v in Agent.rnn.state_dict().items()}
             continue
-        prior_ll, _ = Prior.likelihood(Variable(seqs))
+        prior_ll, _ = Prior.likelihood(Variable(seqs), mask_after_eos=False)
         score, _ = scorer(vu)
         ss = get_ss_score(vu, ss_patts)
         # additive, clamped to [floor, 1] (matches the committed train_agent fix)
